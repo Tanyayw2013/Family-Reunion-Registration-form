@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wood(s)-Ware Family Reunion Registration</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f0f4f8;
+            color: #1e293b;
+        }
+    </style>
+</head>
+<body class="p-6 md:p-12 lg:p-24 bg-gradient-to-br from-indigo-50 to-purple-100">
+
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, query, onSnapshot, orderBy } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        // Use a debug log level to see all Firestore messages in the console
+        setLogLevel('debug');
+
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        let userId = null;
+        let unsubscribe = null;
+
+        // Function to sign in the user, either with a provided token or anonymously
+        async function authenticateUser() {
+            try {
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                userId = auth.currentUser.uid;
+                console.log('User signed in. UID:', userId);
+                document.getElementById('userIdDisplay').textContent = `Your User ID: ${userId}`;
+                
+                // Once authenticated, start listening for data changes
+                if (unsubscribe) {
+                    unsubscribe();
+                }
+                const q = query(collection(db, `/artifacts/${appId}/public/data/reunion_registrations`));
+                unsubscribe = onSnapshot(q, (querySnapshot) => {
+                    const submissions = [];
+                    querySnapshot.forEach((doc) => {
+                        submissions.push({ id: doc.id, ...doc.data() });
+                    });
+                    displaySubmissions(submissions);
+                });
+
+            } catch (error) {
+                console.error("Error during authentication:", error);
+            }
+        }
+
+        // Display submitted data
+        function displaySubmissions(submissions) {
+            const submissionsContainer = document.getElementById('submissionsContainer');
+            if (submissions.length === 0) {
+                submissionsContainer.innerHTML = '<p class="text-gray-500 italic text-center">No registrations submitted yet. Be the first!</p>';
+                document.getElementById('submissionsSection').classList.add('hidden');
+                return;
+            }
+            
+            document.getElementById('submissionsSection').classList.remove('hidden');
+            submissionsContainer.innerHTML = '';
+            
+            submissions.forEach(submission => {
+                const submissionDiv = document.createElement('div');
+                submissionDiv.className = 'bg-gray-50 p-4 rounded-lg shadow-sm mb-4';
+                
+                const data = submission.data || {};
+
+                submissionDiv.innerHTML = `
+                    <h5 class="text-md font-bold text-gray-800">${data.name || 'Anonymous'}</h5>
+                    <p class="text-sm text-gray-600 mb-2">Submitted by: <span class="font-mono text-xs text-gray-400">${submission.id}</span></p>
+                    <ul class="list-disc list-inside space-y-1 text-sm text-gray-700">
+                        ${data.spouse ? `<li>Spouse: ${data.spouse}</li>` : ''}
+                        ${data.children ? `<li>Children: ${data.children}</li>` : ''}
+                        ${data.motherName ? `<li>Parents: ${data.motherName} & ${data.fatherName}</li>` : ''}
+                        ${data.businessName ? `<li>Business: ${data.businessName}</li>` : ''}
+                    </ul>
+                `;
+                submissionsContainer.appendChild(submissionDiv);
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            authenticateUser();
+
+            const reunionForm = document.getElementById('reunionForm');
+            reunionForm.addEventListener('submit', async function(event) {
+                event.preventDefault(); 
+                
+                if (!userId) {
+                    console.error("User not authenticated. Please wait and try again.");
+                    return;
+                }
+
+                const formData = new FormData(event.target);
+                const data = Object.fromEntries(formData.entries());
+
+                const loadingIndicator = document.getElementById('loadingIndicator');
+                loadingIndicator.classList.remove('hidden');
+                const submitButton = document.getElementById('submitButton');
+                submitButton.disabled = true;
+
+                try {
+                    const docRef = await addDoc(collection(db, `/artifacts/${appId}/public/data/reunion_registrations`), {
+                        userId: userId,
+                        timestamp: new Date(),
+                        data: data
+                    });
+                    console.log("Document written with ID:", docRef.id);
+                    
+                    document.getElementById('successMessage').classList.remove('hidden');
+                    reunionForm.reset();
+
+                } catch (e) {
+                    console.error("Error adding document:", e);
+                    document.getElementById('errorMessage').classList.remove('hidden');
+                } finally {
+                    loadingIndicator.classList.add('hidden');
+                    submitButton.disabled = false;
+                }
+            });
+        });
+    </script>
+
+    <div class="max-w-4xl mx-auto bg-white rounded-xl shadow-2xl p-8 md:p-12 border border-purple-200">
+        <header class="text-center mb-10">
+            <h1 class="text-3xl md:text-4xl lg:text-5xl font-bold text-purple-800 mb-2">Wood(s)-Ware Family Reunion Registration Form</h1>
+            <h2 class="text-xl md:text-2xl font-semibold text-gray-700">Getting to Know You</h2>
+            <p class="mt-4 text-gray-600 italic">Please complete this form in its entirety.</p>
+            <p id="userIdDisplay" class="mt-2 text-sm text-gray-400 font-mono break-all">Authenticating...</p>
+        </header>
+
+        <form id="reunionForm" class="space-y-8">
+            <!-- Section 1: Contact Information -->
+            <div>
+                <h3 class="text-2xl font-bold text-indigo-700 mb-4 pb-2 border-b-2 border-indigo-200">Contact Information</h3>
+                <div class="grid md:grid-cols-2 gap-6">
+                    <div>
+                        <label for="name" class="block text-sm font-medium text-gray-700">Full Name</label>
+                        <input type="text" id="name" name="name" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div>
+                        <label for="address" class="block text-sm font-medium text-gray-700">Address</label>
+                        <input type="text" id="address" name="address" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div>
+                        <label for="city" class="block text-sm font-medium text-gray-700">City</label>
+                        <input type="text" id="city" name="city" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div>
+                        <label for="state" class="block text-sm font-medium text-gray-700">State</label>
+                        <input type="text" id="state" name="state" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div>
+                        <label for="zip" class="block text-sm font-medium text-gray-700">Zip Code</label>
+                        <input type="text" id="zip" name="zip" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div>
+                        <label for="tel" class="block text-sm font-medium text-gray-700">Telephone Number</label>
+                        <input type="tel" id="tel" name="tel" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div class="md:col-span-2">
+                        <label for="email" class="block text-sm font-medium text-gray-700">Email Address</label>
+                        <input type="email" id="email" name="email" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div class="md:col-span-2">
+                        <label for="spouse" class="block text-sm font-medium text-gray-700">Spouse's Name</label>
+                        <input type="text" id="spouse" name="spouse" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div class="md:col-span-2">
+                        <label for="children" class="block text-sm font-medium text-gray-700">Children's Names (Please list all)</label>
+                        <textarea id="children" name="children" rows="3" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out"></textarea>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 2: Parents -->
+            <div>
+                <h3 class="text-2xl font-bold text-indigo-700 mb-4 pb-2 border-b-2 border-indigo-200">Parents</h3>
+                <div class="grid md:grid-cols-2 gap-6">
+                    <div>
+                        <label for="motherName" class="block text-sm font-medium text-gray-700">Mother's Name</label>
+                        <input type="text" id="motherName" name="motherName" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div>
+                        <label for="fatherName" class="block text-sm font-medium text-gray-700">Father's Name</label>
+                        <input type="text" id="fatherName" name="fatherName" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 3: Grandparents -->
+            <div>
+                <h3 class="text-2xl font-bold text-indigo-700 mb-4 pb-2 border-b-2 border-indigo-200">Grandparents</h3>
+                <div class="grid md:grid-cols-2 gap-6">
+                    <div>
+                        <label for="mothersMother" class="block text-sm font-medium text-gray-700">Your Mother's Mother</label>
+                        <input type="text" id="mothersMother" name="mothersMother" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div>
+                        <label for="mothersFather" class="block text-sm font-medium text-gray-700">Your Mother's Father</label>
+                        <input type="text" id="mothersFather" name="mothersFather" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div>
+                        <label for="fathersMother" class="block text-sm font-medium text-gray-700">Your Father's Mother</label>
+                        <input type="text" id="fathersMother" name="fathersMother" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div>
+                        <label for="fathersFather" class="block text-sm font-medium text-gray-700">Your Father's Father</label>
+                        <input type="text" id="fathersFather" name="fathersFather" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 4: Business Owners -->
+            <div>
+                <h3 class="text-2xl font-bold text-indigo-700 mb-4 pb-2 border-b-2 border-indigo-200">For Business Owners</h3>
+                <div class="grid md:grid-cols-2 gap-6">
+                    <div class="md:col-span-2">
+                        <label for="businessName" class="block text-sm font-medium text-gray-700">Name of Business</label>
+                        <input type="text" id="businessName" name="businessName" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div class="md:col-span-2">
+                        <label for="businessAddress" class="block text-sm font-medium text-gray-700">Address</label>
+                        <input type="text" id="businessAddress" name="businessAddress" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div>
+                        <label for="businessCity" class="block text-sm font-medium text-gray-700">City</label>
+                        <input type="text" id="businessCity" name="businessCity" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div>
+                        <label for="businessState" class="block text-sm font-medium text-gray-700">State</label>
+                        <input type="text" id="businessState" name="businessState" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div>
+                        <label for="businessZip" class="block text-sm font-medium text-gray-700">Zip Code</label>
+                        <input type="text" id="businessZip" name="businessZip" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div>
+                        <label for="businessPhone" class="block text-sm font-medium text-gray-700">Phone</label>
+                        <input type="tel" id="businessPhone" name="businessPhone" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div>
+                        <label for="businessFax" class="block text-sm font-medium text-gray-700">Fax</label>
+                        <input type="tel" id="businessFax" name="businessFax" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                    <div class="md:col-span-2">
+                        <label for="businessEmail" class="block text-sm font-medium text-gray-700">Email/Web Address</label>
+                        <input type="text" id="businessEmail" name="businessEmail" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 transition duration-200 ease-in-out">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Submission Button -->
+            <div class="flex flex-col items-center">
+                <button id="submitButton" type="submit" class="w-full sm:w-auto px-8 py-3 bg-purple-600 text-white font-bold text-lg rounded-full shadow-lg hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 transition duration-300 ease-in-out transform hover:scale-105">
+                    Submit Registration
+                </button>
+                <div id="loadingIndicator" class="hidden mt-4 text-purple-600 font-medium">Submitting...</div>
+            </div>
+        </form>
+        
+        <!-- Messages -->
+        <div id="successMessage" class="hidden mt-8 p-4 bg-green-100 border-l-4 border-green-500 text-green-700 rounded-md shadow-md" role="alert">
+            <p class="font-bold">Success!</p>
+            <p>Your registration has been submitted and saved.</p>
+        </div>
+        <div id="errorMessage" class="hidden mt-8 p-4 bg-red-100 border-l-4 border-red-500 text-red-700 rounded-md shadow-md" role="alert">
+            <p class="font-bold">Error!</p>
+            <p>There was a problem submitting your registration. Please try again.</p>
+        </div>
+    </div>
+
+    <!-- Submitted Registrations Section -->
+    <div id="submissionsSection" class="mt-12 max-w-4xl mx-auto hidden">
+        <div class="p-8 md:p-12">
+            <h3 class="text-2xl md:text-3xl font-bold text-gray-800 mb-4 pb-2 border-b-2 border-gray-300">Submitted Registrations</h3>
+            <div id="submissionsContainer" class="space-y-6">
+                <!-- Submissions will be dynamically inserted here -->
+                <p class="text-center text-gray-500">Loading submissions...</p>
+            </div>
+        </div>
+    </div>
+
+</body>
+</html>
